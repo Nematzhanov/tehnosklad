@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Ежедневная резервная копия базы ТехноСклада в 21:00. Если Mac в это время спит, копия делается при пробуждении.
+     Установка:  cp scripts/ru.tehnosklad.backup.plist ~/Library/LaunchAgents/ && launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ru.tehnosklad.backup.plist
+     Отключение: launchctl bootout gui/$(id -u)/ru.tehnosklad.backup -->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>ru.tehnosklad.backup</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/zsh</string>
+        <string>/path/to/tehnosklad/server/scripts/backup.sh</string>
+    </array>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>21</integer>
+        <key>Minute</key>
+        <integer>0</integer>
+    </dict>
+    <key>StandardErrorPath</key>
+    <string>/path/to/tehnosklad/server/backups/launchd.log</string>
+</dict>
+</plist>

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Только HTTPS. Сервер ТехноСклад проверяется по его собственному сертификату (см. data/Tls.java),
+     поэтому IP-адрес компьютера в локальной сети может меняться. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false"/>
+</network-security-config>
