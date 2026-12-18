@@ -55,6 +55,8 @@ public interface Repository {
     default void writeOff(Batch b, int n, String reason) { throw new IllegalArgumentException("Недоступно без сервера"); }
     default void adjust(Batch b, int actual) { throw new IllegalArgumentException("Недоступно без сервера"); }
     default List<Operation> operations(int days) { return List.of(); }
+    default List<AgedRow> agedStock(int years) { return List.of(); }
+    default List<CategoryRow> stockByCategory() { return List.of(); }
     default List<AuditEntry> audit(int days) { return List.of(); }
 
     // пользователи

@@ -409,6 +409,47 @@ public class ApiRepository implements Repository {
         } catch (org.json.JSONException e) { throw new ApiError(0, "Сервер вернул неожиданные данные"); }
     }
 
+    /** Сервер выполняет SELECT * FROM fn_aged_stock(years). */
+    @Override public List<AgedRow> agedStock(int years) {
+        try {
+            JSONArray a = (JSONArray) call("GET", "/api/reports/aged?years=" + years, null);
+            List<AgedRow> r = new ArrayList<>();
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                AgedRow x = new AgedRow();
+                x.article = o.getString("article");
+                x.product = o.getString("product");
+                x.category = o.getString("category");
+                x.location = o.getString("location");
+                x.arrivalDate = LocalDate.parse(o.getString("arrivalDate"));
+                x.days = o.getLong("daysInStock");
+                x.quantity = o.getInt("quantity");
+                x.total = o.getDouble("total");
+                r.add(x);
+            }
+            return r;
+        } catch (org.json.JSONException e) { throw new ApiError(0, "Сервер вернул неожиданные данные"); }
+    }
+
+    /** Сервер выполняет SELECT * FROM fn_stock_by_category(). */
+    @Override public List<CategoryRow> stockByCategory() {
+        try {
+            JSONArray a = (JSONArray) call("GET", "/api/reports/categories", null);
+            List<CategoryRow> r = new ArrayList<>();
+            for (int i = 0; i < a.length(); i++) {
+                JSONObject o = a.getJSONObject(i);
+                CategoryRow x = new CategoryRow();
+                x.category = o.getString("category");
+                x.models = o.getInt("models");
+                x.warehouseQty = o.getInt("qtyWarehouse");
+                x.shopQty = o.getInt("qtyShop");
+                x.total = o.getDouble("total");
+                r.add(x);
+            }
+            return r;
+        } catch (org.json.JSONException e) { throw new ApiError(0, "Сервер вернул неожиданные данные"); }
+    }
+
     @Override public List<AuditEntry> audit(int days) {
         try {
             JSONArray a = (JSONArray) call("GET", "/api/audit?days=" + days, null);

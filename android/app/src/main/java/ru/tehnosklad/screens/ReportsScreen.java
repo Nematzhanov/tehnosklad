@@ -18,12 +18,9 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
 
 import ru.tehnosklad.data.Model;
-import ru.tehnosklad.data.Model.Batch;
 import ru.tehnosklad.data.Model.Sale;
 import ru.tehnosklad.ui.Ui;
 
@@ -46,6 +43,16 @@ public class ReportsScreen extends Screen {
     private int logDays;
     private boolean logLoading;
     private String logError;
+    // ответы функций БД; перечитываются, когда приложение обновило данные (snap — список партий на момент запроса)
+    private List<Model.AgedRow> aged;
+    private Object agedSnap;
+    private int agedYears;
+    private boolean agedLoading;
+    private String agedError;
+    private List<Model.CategoryRow> categories;
+    private Object categoriesSnap;
+    private boolean categoriesLoading;
+    private String categoriesError;
 
     public ReportsScreen(int tab, boolean twoYears) { this.tabIdx = tab; this.twoYears = twoYears; }
 
@@ -270,74 +277,95 @@ public class ReportsScreen extends Screen {
     }
 
     // ---------------------------------------------------------------- залежавшийся товар
-    private List<Batch> agedRows() {
-        List<Batch> r = new ArrayList<>();
-        for (Batch x : repo().batches()) if (x.quantity > 0 && x.ageLevel() == (twoYears ? 2 : 1)) r.add(x);
-        r.sort((a, c) -> Long.compare(c.daysInStock(), a.daysInStock()));
-        return r;
-    }
-
     private void aged(LinearLayout b) {
         b.addView(Ui.margins(Ui.segmented(app, new String[]{"Более 1 года", "Более 2 лет"}, twoYears ? 1 : 0,
-                i -> { twoYears = i == 1; resetScroll(); app.render(); }), app, 16, 12, 16, 0));
-        List<Batch> rows = agedRows();
-        double sum = 0; for (Batch x : rows) sum += x.total();
+                i -> { twoYears = i == 1; agedError = null; resetScroll(); app.render(); }), app, 16, 12, 16, 0));
+        int years = twoYears ? 2 : 1;
+        Object snap = repo().batches();
+        if (aged == null || agedYears != years || agedSnap != snap) {
+            if (agedError != null) {
+                b.addView(loadError(agedError, () -> { agedError = null; app.render(); }));
+                return;
+            }
+            if (!agedLoading) {
+                agedLoading = true;
+                app.task(null, () -> repo().agedStock(years),
+                        r -> { agedLoading = false; aged = r; agedYears = years; agedSnap = snap; app.render(); },
+                        err -> { agedLoading = false; agedError = err; app.render(); });
+            }
+            b.addView(empty("bar_chart", "Загрузка…"));
+            return;
+        }
+        List<Model.AgedRow> rows = aged;
+        double sum = 0; for (Model.AgedRow x : rows) sum += x.total;
         b.addView(summary("Партий", String.valueOf(rows.size()), "На сумму", Ui.rub(sum)));
         if (rows.isEmpty()) { b.addView(empty("task_alt", "Таких партий нет")); return; }
         b.addView(sectionTitle("Склады · от старых к новым"));
         LinearLayout card = Ui.card(app);
         for (int i = 0; i < rows.size(); i++) {
-            Batch x = rows.get(i);
+            Model.AgedRow x = rows.get(i);
             if (i > 0) card.addView(Ui.divider(app, 68));
-            int ci = java.util.Arrays.asList(Model.CATEGORIES).indexOf(x.product.category);
+            int ci = java.util.Arrays.asList(Model.CATEGORIES).indexOf(x.category);
             LinearLayout tr = Ui.col(app);
             tr.setGravity(Gravity.END);
-            tr.addView(Ui.text(app, x.daysInStock() + " дн.", 15, twoYears ? Ui.RED : Ui.AMBER, true));
+            tr.addView(Ui.text(app, x.days + " дн.", 15, twoYears ? Ui.RED : Ui.AMBER, true));
             card.addView(Ui.listRow(app, Ui.iconTile(app, HomeScreen.CAT_ICONS[Math.max(ci, 0)], twoYears ? Ui.RED : Ui.AMBER,
                             twoYears ? Ui.RED_BG : Ui.AMBER_BG, 40, 12),
-                    x.product.name + " " + x.product.model,
-                    x.quantity + " шт. · " + Ui.rub(x.total()) + "\n" + x.location.name + "\nпоступил " + Ui.date(x.arrivalDate), tr, true,
-                    v -> app.push(new ProductScreen(x.product))));
+                    x.product + " " + x.article,
+                    x.quantity + " шт. · " + Ui.rub(x.total) + "\n" + x.location + "\nпоступил " + Ui.date(x.arrivalDate), tr, true,
+                    v -> {
+                        Model.Product p = repo().product(x.article); // товар мог появиться на сервере после загрузки списка
+                        if (p != null) app.push(new ProductScreen(p)); else app.toast("Обновите данные и повторите");
+                    }));
         }
         b.addView(card);
     }
 
     private void byCategory(LinearLayout b) {
-        double total = 0; int units = 0;
-        double[] s = new double[4]; int[] q = new int[4], sk = new int[4]; List<Set<String>> models = new ArrayList<>();
-        for (int i = 0; i < 4; i++) models.add(new HashSet<>());
-        for (Batch x : repo().batches()) {
-            int i = java.util.Arrays.asList(Model.CATEGORIES).indexOf(x.product.category);
-            if (i < 0 || x.quantity <= 0) continue;
-            s[i] += x.total(); q[i] += x.quantity; models.get(i).add(x.product.model);
-            if (x.location.isWarehouse()) sk[i] += x.quantity;
-            total += x.total(); units += x.quantity;
+        Object snap = repo().batches();
+        if (categories == null || categoriesSnap != snap) {
+            if (categoriesError != null) {
+                b.addView(loadError(categoriesError, () -> { categoriesError = null; app.render(); }));
+                return;
+            }
+            if (!categoriesLoading) {
+                categoriesLoading = true;
+                app.task(null, () -> repo().stockByCategory(),
+                        r -> { categoriesLoading = false; categories = r; categoriesSnap = snap; app.render(); },
+                        err -> { categoriesLoading = false; categoriesError = err; app.render(); });
+            }
+            b.addView(empty("bar_chart", "Загрузка…"));
+            return;
         }
+        double total = 0; int units = 0;
+        for (Model.CategoryRow x : categories) { total += x.total; units += x.warehouseQty + x.shopQty; }
         b.addView(summary("Всего, шт.", String.valueOf(units), "Сумма", Ui.rub(total)));
         double max = Math.max(total, 1); // полоска = доля от общей суммы, как и проценты справа
         LinearLayout card = Ui.card(app);
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < categories.size(); i++) {
+            Model.CategoryRow x = categories.get(i);
             if (i > 0) card.addView(Ui.divider(app, 16));
             LinearLayout r = Ui.col(app);
             r.setPadding(Ui.dp(app, 16), Ui.dp(app, 14), Ui.dp(app, 16), Ui.dp(app, 16));
             r.setBackground(Ui.pressable(Ui.SURFACE, 0, app));
-            final String cat = Model.CATEGORIES[i];
+            final String cat = x.category;
+            int ci = Math.max(java.util.Arrays.asList(Model.CATEGORIES).indexOf(cat), 0);
             r.setOnClickListener(v -> app.push(new ProductsScreen(cat, false)));
             LinearLayout h = Ui.row(app);
-            h.addView(Ui.iconTile(app, HomeScreen.CAT_ICONS[i], Ui.BLUE, Ui.BLUE_BG, 36, 12));
+            h.addView(Ui.iconTile(app, HomeScreen.CAT_ICONS[ci], Ui.BLUE, Ui.BLUE_BG, 36, 12));
             LinearLayout.LayoutParams tl = Ui.weight(1); tl.leftMargin = Ui.dp(app, 12);
             h.addView(Ui.text(app, cat, 16, Ui.TEXT, true), tl);
-            h.addView(Ui.text(app, Math.round(s[i] / Math.max(total, 1) * 100) + "%", 15, Ui.TEXT, true));
+            h.addView(Ui.text(app, Math.round(x.total / Math.max(total, 1) * 100) + "%", 15, Ui.TEXT, true));
             r.addView(h);
-            r.addView(Ui.margins(Ui.text(app, Ui.plural(models.get(i).size(), "модель", "модели", "моделей") + " · склад " + sk[i]
-                    + " · зал " + (q[i] - sk[i]) + " шт.\n" + Ui.rub(s[i]), 13, Ui.SUBTLE, false), app, 48, 6, 0, 10));
+            r.addView(Ui.margins(Ui.text(app, Ui.plural(x.models, "модель", "модели", "моделей") + " · склад " + x.warehouseQty
+                    + " · зал " + x.shopQty + " шт.\n" + Ui.rub(x.total), 13, Ui.SUBTLE, false), app, 48, 6, 0, 10));
             LinearLayout bar = Ui.row(app);
             bar.setBackground(Ui.round(Ui.DIVIDER, 3, app));
             View fill = new View(app);
             fill.setBackground(Ui.round(Ui.BLUE, 3, app));
-            bar.addView(fill, new LinearLayout.LayoutParams(0, Ui.dp(app, 6), (float) (s[i] / max)));
+            bar.addView(fill, new LinearLayout.LayoutParams(0, Ui.dp(app, 6), (float) (x.total / max)));
             View rest = new View(app);
-            bar.addView(rest, new LinearLayout.LayoutParams(0, Ui.dp(app, 6), (float) (1 - s[i] / max) + 0.0001f));
+            bar.addView(rest, new LinearLayout.LayoutParams(0, Ui.dp(app, 6), (float) (1 - x.total / max) + 0.0001f));
             LinearLayout.LayoutParams bp = Ui.matchW(); bp.leftMargin = Ui.dp(app, 48);
             r.addView(bar, bp);
             card.addView(r);
@@ -365,11 +393,12 @@ public class ReportsScreen extends Screen {
                 csv.append(Ui.csv(x.soldAt.format(f), x.product, x.article, x.location, x.seller, x.quantity,
                         Ui.money(x.price), Ui.money(x.total), x.canceled ? "да" : ""));
         } else if (tabIdx == AGED) {
+            if (aged == null || agedYears != (twoYears ? 2 : 1)) { app.toast("Отчёт ещё загружается"); return; }
             title = "Товар на складе более " + (twoYears ? "2 лет" : "1 года");
             csv.append(Ui.csv("Изделие", "Модель", "Склад", "Дата поступления", "Дней", "Кол-во", "Сумма, руб."));
-            for (Batch x : agedRows())
-                csv.append(Ui.csv(x.product.name, x.product.model, x.location.name, Ui.date(x.arrivalDate), x.daysInStock(),
-                        x.quantity, Ui.money(x.total())));
+            for (Model.AgedRow x : aged)
+                csv.append(Ui.csv(x.product, x.article, x.location, Ui.date(x.arrivalDate), x.days,
+                        x.quantity, Ui.money(x.total)));
         } else if (tabIdx == MOVES) {
             if (ops == null) { app.toast("Отчёт ещё загружается"); return; }
             title = "Движение товара за " + (PERIODS[period] == 1 ? "сегодня" : PERIODS[period] + " дней");
@@ -384,13 +413,11 @@ public class ReportsScreen extends Screen {
             for (Model.AuditEntry e : log)
                 csv.append(Ui.csv(e.at.format(f), e.user, ACTIONS.getOrDefault(e.action, e.action), e.details));
         } else {
+            if (categories == null) { app.toast("Отчёт ещё загружается"); return; }
             title = "Наличие по функциональному назначению";
             csv.append(Ui.csv("Назначение", "Кол-во", "Сумма, руб."));
-            for (String c : Model.CATEGORIES) {
-                int q = 0; double s = 0;
-                for (Batch x : repo().batches()) if (x.product.category.equals(c)) { q += x.quantity; s += x.total(); }
-                csv.append(Ui.csv(c, q, Ui.money(s)));
-            }
+            for (Model.CategoryRow x : categories)
+                csv.append(Ui.csv(x.category, x.warehouseQty + x.shopQty, Ui.money(x.total)));
         }
         File dir = new File(app.getCacheDir(), "reports");
         File[] old = dir.listFiles();

@@ -74,6 +74,22 @@ public final class Model {
         }
     }
 
+    /** Строка отчёта о залежалом товаре — как её вернула функция БД fn_aged_stock. */
+    public static class AgedRow {
+        public String article, product, category, location;
+        public LocalDate arrivalDate;
+        public long days;
+        public int quantity;
+        public double total;
+    }
+
+    /** Строка отчёта по функциональному назначению — функция БД fn_stock_by_category. */
+    public static class CategoryRow {
+        public String category;
+        public int models, warehouseQty, shopQty;
+        public double total;
+    }
+
     /** Продажа: цена за штуку и сумма — со скидкой, как на момент продажи. */
     public static class Sale {
         public int id, quantity;
